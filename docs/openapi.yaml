@@ -1,0 +1,763 @@
+
+openapi: 3.1.0
+
+info:
+  title: ScopeGuard API
+  description: API documentation for the ScopeGuard platform.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:4000
+    description: Local development server
+
+tags:
+  - name: Authentication
+    description: User registration and authentication
+
+  - name: Organizations
+    description: Organization management
+
+  - name: Projects
+    description: Project management and assignments
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Project:
+      type: object
+      description: Represents a project belonging to an organization.
+      required:
+        - id
+        - name
+        - status
+        - organizationId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+          example: Redesign the company website
+        status:
+          type: string
+          enum:
+            - PLANNING
+            - ACTIVE
+            - ON_HOLD
+            - COMPLETED
+            - CANCELLED
+          example: ACTIVE
+        budget:
+          type:
+            - string
+            - "null"
+          pattern: '^\d+(\.\d{1,2})?$'
+          example: "15000.00"
+          description: Budget amount with up to two decimal places.
+        startDate:
+          type:
+            - string
+            - "null"
+          format: date
+          example: "2026-12-15"
+        dueDate:
+          type:
+            - string
+            - "null"
+          format: date
+          example: "2027-03-15"
+          description: Must not be earlier than startDate.
+        organizationId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+
+    CreateProjectInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+        budget:
+          type:
+            - string
+            - "null"
+          pattern: '^\d+(\.\d{1,2})?$'
+        startDate:
+          type:
+            - string
+            - "null"
+          format: date
+        dueDate:
+          type:
+            - string
+            - "null"
+          format: date
+
+    UpdateProjectInput:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+        budget:
+          type:
+            - string
+            - "null"
+          pattern: '^\d+(\.\d{1,2})?$'
+        status:
+          type: string
+          enum:
+            - PLANNING
+            - ACTIVE
+            - ON_HOLD
+            - COMPLETED
+            - CANCELLED
+        startDate:
+          type:
+            - string
+            - "null"
+          format: date
+        dueDate:
+          type:
+            - string
+            - "null"
+          format: date
+
+    ProjectAssignment:
+      type: object
+      required:
+        - id
+        - projectId
+        - membershipId
+        - assignedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        membershipId:
+          type: string
+          format: uuid
+        assignedAt:
+          type: string
+          format: date-time
+
+    AssignProjectMemberInput:
+      type: object
+      required:
+        - membershipId
+      properties:
+        membershipId:
+          type: string
+          format: uuid
+          description: ID of the member's organization membership.
+          example: b9584d32-397c-4d9e-9875-b1b5498269a7
+
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation of the error.
+          example: Invalid project data
+        errors:
+          type: object
+          description: Field-level validation errors.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          example:
+            name:
+              - String must contain at least 2 characters
+            budget:
+              - Invalid budget format
+
+  responses:
+    Unauthorized:
+      description: Missing, invalid, or expired access token
+
+    Forbidden:
+      description: User does not have permission to perform this action
+
+paths:
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Creates a new user account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - password
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  example: Ali Mahmoudi
+                email:
+                  type: string
+                  format: email
+                  example: ali@example.com
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  format: password
+                  example: SecurePass123!
+      responses:
+        "201":
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: User registered successfully
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+                      createdAt:
+                        type: string
+                        format: date-time
+        "400":
+          description: Invalid registration data or validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: Email address already exists
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login user
+      description: Authenticates a user and returns an access token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: swagger-test@example.com
+                password:
+                  type: string
+                  format: password
+                  example: SecurePass123!
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken:
+                    type: string
+                    description: JWT access token
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+        "400":
+          description: Invalid login request data or validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: Invalid email or password
+
+  /me:
+    get:
+      tags:
+        - Authentication
+      summary: Get current authenticated user
+      description: Returns information about the currently authenticated user.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authenticated user information returned successfully
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /organizations:
+    get:
+      tags:
+        - Organizations
+      summary: Get user's organizations
+      description: Returns all active organizations the authenticated user belongs to, along with their membership roles.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Organizations retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organizations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        role:
+                          type: string
+                        joinedAt:
+                          type: string
+                          format: date-time
+                        organization:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            name:
+                              type: string
+                            createdAt:
+                              type: string
+                              format: date-time
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Organizations
+      summary: Create an organization
+      description: Creates a new organization and assigns the authenticated user as its owner.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  example: Agency Alpha
+      responses:
+        "201":
+          description: Organization created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Organization created successfully
+                  organization:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                      deletedAt:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
+        "400":
+          description: Invalid organization data or validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /organizations/{organizationId}/projects:
+    get:
+      tags:
+        - Projects
+      summary: List of projects in an organization
+      description: Returns projects the authenticated user is allowed to access.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Projects retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+
+    post:
+      tags:
+        - Projects
+      summary: Create a project
+      description: Creates a new project within the organization.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID of the organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectInput'
+      responses:
+        "201":
+          description: Project created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Project created successfully
+                  project:
+                    $ref: '#/components/schemas/Project'
+        "400":
+          description: Invalid project data or validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+
+  /organizations/{organizationId}/projects/{projectId}:
+    get:
+      tags:
+        - Projects
+      summary: Get project details
+      description: Returns details of a specific project the authenticated user is allowed to access.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Project details retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project:
+                    $ref: '#/components/schemas/Project'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          description: Project not found or user is not assigned to it
+
+    patch:
+      tags:
+        - Projects
+      summary: Update a project
+      description: Updates one or more fields of an existing project.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectInput'
+      responses:
+        "200":
+          description: Project updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Project updated successfully
+                  project:
+                    $ref: '#/components/schemas/Project'
+        "400":
+          description: Invalid update data, empty request body, or validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          description: Project not found in this organization
+
+    delete:
+      tags:
+        - Projects
+      summary: Delete a project
+      description: Soft deletes a project within the organization.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Project soft-deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Project deleted successfully
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          description: Project not found in this organization
+
+  /organizations/{organizationId}/projects/{projectId}/assignments:
+    post:
+      tags:
+        - Projects
+      summary: Assign a member to a project
+      description: Assigns an organization member to a project.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignProjectMemberInput'
+      responses:
+        "201":
+          description: Member assigned to project successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Member assigned to project successfully
+                  assignment:
+                    $ref: '#/components/schemas/ProjectAssignment'
+        "400":
+          description: Invalid membership ID or request validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          description: Project or organization membership not found
+        "409":
+          description: Member is already assigned to this project
+
+  /organizations/{organizationId}/projects/{projectId}/assignments/{membershipId}:
+    delete:
+      tags:
+        - Projects
+      summary: Remove a member from a project
+      description: Removes an organization member's assignment from a project.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: membershipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Member removed from project successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Member removed from project successfully
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          description: Project, membership, or assignment not found
